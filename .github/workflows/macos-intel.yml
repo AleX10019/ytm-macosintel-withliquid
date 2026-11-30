@@ -1,0 +1,52 @@
+name: Build macOS Intel (x86_64)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  macos-x86_64:
+    name: macos (x86_64)
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-x86_64
+
+      - name: Build
+        run: cargo build --release --target x86_64-apple-darwin
+
+      - name: Package DMG and Portable ZIP
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          BIN="target/x86_64-apple-darwin/release/ytm-rs"
+          STAGE="out/dmg-x86_64"
+          DMG="out/ytm-rs-setup-${VERSION}-macos-x86_64.dmg"
+          mkdir -p "$STAGE"
+          sh macos/bundle.sh "$BIN" "$VERSION" "$STAGE"
+          ln -s /Applications "$STAGE/Applications"
+          for try in 1 2 3; do
+            hdiutil create -volname "YT Music" -srcfolder "$STAGE" -ov -format UDZO "$DMG" && break
+            sleep 10
+          done
+          [ -f "$DMG" ]
+          DIR="ytm-rs-portable-${VERSION}-macos-x86_64"
+          mkdir -p "out/$DIR"
+          sh macos/bundle.sh "$BIN" "$VERSION" "out/$DIR" portable
+          cp README.md LICENSE "out/$DIR/"
+          ditto -c -k --norsrc --keepParent "out/$DIR" "out/${DIR}.zip"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: macos-x86_64
+          path: |
+            out/ytm-rs-setup-*-macos-x86_64.dmg
+            out/ytm-rs-portable-*-macos-x86_64.zip
+          if-no-files-found: error
